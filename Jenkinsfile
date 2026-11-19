@@ -1,7 +1,8 @@
 // =============================================================================
 // Pipeline VulnScan : scan (Trivy, Semgrep, Gitleaks) -> scoring -> analyse IA
 //                     -> Quality Gate
-// Prérequis côté backend : voir modifications-main.md
+// Le projet VulnScan est identifié AUTOMATIQUEMENT à partir de l'URL du dépôt Git :
+// le même Jenkinsfile sert pour tous les projets (aucun identifiant en dur).
 // =============================================================================
 
 // Partagée entre les stages
@@ -38,11 +39,53 @@ def api(String method, String path, String body = null) {
     return resp
 }
 
+// Rend comparables deux écritures de la même URL Git :
+//   https://github.com/o/r.git  =  git@github.com:o/r.git  =  https://jeton@github.com/o/r
+@NonCPS
+String normRepo(String u) {
+    def s = (u ?: '').trim().toLowerCase()
+    s = s.replaceAll('^[a-z+]+://', '')
+    s = s.replaceAll('^[^@/]+@', '')
+    s = s.replace(':', '/')
+    s = s.replaceAll('\\.git$', '').replaceAll('/+$', '')
+    return s
+}
+
+// Retire un éventuel jeton ou mot de passe d'une URL avant de l'enregistrer dans VulnScan
+@NonCPS
+String cleanUrl(String u) {
+    return (u ?: '').trim().replaceAll('//[^/@]+@', '//')
+}
+
+// Cherche, parmi les projets de VulnScan, celui dont l'URL de dépôt correspond
+@NonCPS
+def findProject(List projects, String key) {
+    for (p in projects) {
+        if (normRepo(p.repository_url) == key) { return p }
+    }
+    return null
+}
+
+// Nom lisible du projet, déduit de l'URL (ex. .../mon-depot.git -> mon-depot)
+@NonCPS
+String repoName(String u) {
+    return cleanUrl(u).tokenize('/').last().replaceAll('\\.git$', '').replaceAll('[^A-Za-z0-9._-]', '-')
+}
+
 // Chemin du code à scanner, tel que vu par la machine qui exécute Docker.
-// Ordre : paramètre du build, puis variable VULNSCAN_TARGET_PATH définie dans Jenkins,
-// puis dossier de travail du build (valable lorsque Jenkins et l'API partagent le même chemin).
+// Ordre : paramètre du build ; sinon dossier "workspace" de l'hôte + nom du dossier de travail
+// de CE job (déduit de VULNSCAN_TARGET_PATH, qui désigne le workspace d'un job de la même
+// installation Jenkins) ; sinon dossier de travail du build.
+// Ainsi chaque projet scanne son propre code, et non celui du premier job configuré.
 def targetPath() {
-    return (params.TARGET_PATH ?: '').trim() ?: (env.VULNSCAN_TARGET_PATH ?: env.WORKSPACE)
+    def p = (params.TARGET_PATH ?: '').trim()
+    if (p) { return p }
+    def legacy = (env.VULNSCAN_TARGET_PATH ?: '').trim()
+    if (legacy) {
+        def root = legacy.replaceAll('/+$', '').replaceAll('/[^/]+$', '')
+        return root + '/' + env.WORKSPACE.tokenize('/').last()
+    }
+    return env.WORKSPACE
 }
 
 def scanBody() {
@@ -69,8 +112,10 @@ pipeline {
     parameters {
         string(name: 'VULNSCAN_API',     defaultValue: 'http://host.docker.internal:8000',
                description: "URL de l'API VulnScan, vue depuis Jenkins")
-        string(name: 'PROJECT_ID',       defaultValue: '1',
-               description: "Id du projet dans VulnScan")
+        string(name: 'PROJECT_ID',       defaultValue: '',
+               description: "Id du projet dans VulnScan. VIDE = identifié automatiquement par l'URL du dépôt Git (créé s'il n'existe pas)")
+        string(name: 'REPO_URL',         defaultValue: '',
+               description: "Seulement pour un job 'Pipeline script' sans dépôt Git associé : URL du dépôt à cloner")
         string(name: 'TARGET_PATH',      defaultValue: '',
                description: "Chemin du code à scanner TEL QUE VU PAR L'HÔTE DOCKER (avec des /). Vide = variable VULNSCAN_TARGET_PATH de Jenkins, sinon dossier de travail du build")
         string(name: 'MAX_AI_ANALYSES', defaultValue: '10',
@@ -86,13 +131,12 @@ pipeline {
         stage('Checkout') {
             steps {
                 script {
-                    try {
-                        // Job "Pipeline script from SCM" / Multibranch
+                    if (params.REPO_URL?.trim()) {
+                        // Job "Pipeline script" (script collé dans Jenkins) : clonage direct
+                        git branch: 'master', url: params.REPO_URL.trim()
+                    } else {
+                        // Job "Pipeline script from SCM" ou Multibranch / Organisation GitHub
                         checkout scm
-                    } catch (err) {
-                        // Job "Pipeline script" (script collé dans Jenkins) : on clone directement
-                        echo "checkout scm indisponible, clonage direct depuis GitHub (branche master)"
-                        git branch: 'master', url: 'https://github.com/nantenainabryan95/backend-ai-cicd-detection.git'
                     }
                     env.GIT_SHA = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
                     // Supprime les fichiers non versionnés des builds précédents (rapports, JSON...)
@@ -101,6 +145,23 @@ pipeline {
                     echo "Dossier scanné = code du commit ${env.GIT_SHA}"
                 }
                 echo "Build Jenkins : #${env.BUILD_NUMBER} | Commit : ${env.GIT_SHA}"
+            }
+        }
+
+        stage('Tests unitaires (API)') {
+            // Exécuté seulement si le dépôt contient des tests (ce qui est le cas de VulnScan).
+            when { expression { fileExists('tests') && fileExists('requirements-dev.txt') } }
+            steps {
+                script {
+                    def hasDocker = sh(script: 'command -v docker >/dev/null 2>&1', returnStatus: true) == 0
+                    if (hasDocker) {
+                        // Les tests tournent dans un conteneur Python propre, sur une base SQLite en mémoire :
+                        // aucun serveur ni PostgreSQL n'est nécessaire. Rien n'est écrit dans le dossier du projet.
+                        sh """docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -v '${targetPath()}:/app' -v pip-cache:/root/.cache/pip -w /app python:3.12-slim sh -c "pip install -q --retries 5 --timeout 60 -r requirements.txt -r requirements-dev.txt && python -m pytest -v -p no:cacheprovider" """
+                    } else {
+                        unstable('Docker est introuvable dans Jenkins : les tests unitaires n\'ont pas été exécutés.')
+                    }
+                }
             }
         }
 
@@ -129,21 +190,46 @@ pipeline {
             }
         }
 
+        stage('Identification du projet') {
+            steps {
+                script {
+                    def wanted = (params.PROJECT_ID ?: '').trim()
+                    if (wanted) {
+                        env.RESOLVED_PROJECT_ID = wanted
+                        echo "Projet VulnScan imposé par le paramètre : #${wanted}"
+                    } else {
+                        def repoUrl = sh(script: 'git config --get remote.origin.url', returnStdout: true).trim()
+                        def found = findProject(parseJson(api('GET', '/projects')), normRepo(repoUrl))
+                        if (found) {
+                            env.RESOLVED_PROJECT_ID = "${found.id}"
+                            echo "Projet reconnu par son dépôt : #${found.id} (${found.name})"
+                        } else {
+                            // Dépôt inconnu : le projet est créé automatiquement dans VulnScan
+                            def body = """{"name":"${repoName(repoUrl)}","repository_url":"${cleanUrl(repoUrl)}"}"""
+                            def created = parseJson(api('POST', '/projects', body))
+                            env.RESOLVED_PROJECT_ID = "${created.id}"
+                            echo "Nouveau projet créé dans VulnScan : #${created.id} (${created.name})"
+                        }
+                    }
+                }
+            }
+        }
+
         stage('Scan Trivy (dépendances)') {
             steps {
-                script { api('POST', "/projects/${params.PROJECT_ID}/scan/trivy", scanBody()) }
+                script { api('POST', "/projects/${env.RESOLVED_PROJECT_ID}/scan/trivy", scanBody()) }
             }
         }
 
         stage('Scan Semgrep (code)') {
             steps {
-                script { api('POST', "/projects/${params.PROJECT_ID}/scan/semgrep", scanBody()) }
+                script { api('POST', "/projects/${env.RESOLVED_PROJECT_ID}/scan/semgrep", scanBody()) }
             }
         }
 
         stage('Scan Gitleaks (secrets)') {
             steps {
-                script { api('POST', "/projects/${params.PROJECT_ID}/scan/gitleaks", scanBody()) }
+                script { api('POST', "/projects/${env.RESOLVED_PROJECT_ID}/scan/gitleaks", scanBody()) }
             }
         }
 
@@ -151,7 +237,7 @@ pipeline {
             steps {
                 script {
                     // ?build=N : seulement les findings vus à CE build. Réponse déjà triée par priorité.
-                    def raw = api('POST', "/projects/${params.PROJECT_ID}/score?build=${env.BUILD_NUMBER}")
+                    def raw = api('POST', "/projects/${env.RESOLVED_PROJECT_ID}/score?build=${env.BUILD_NUMBER}")
                     writeFile file: 'vulnscan-findings.json', text: raw
                     scoredFindings = parseJson(raw)
                     echo "${scoredFindings.size()} finding(s) pour ce build."
@@ -195,7 +281,7 @@ pipeline {
                     def gateQuery = "build=${env.BUILD_NUMBER}&record=true"
                     if (params.MAX_CRITICAL?.trim()) { gateQuery += "&max_critical=${params.MAX_CRITICAL.trim()}" }
                     if (params.MAX_HIGH?.trim())     { gateQuery += "&max_high=${params.MAX_HIGH.trim()}" }
-                    def url = "${params.VULNSCAN_API}/projects/${params.PROJECT_ID}/quality-gate?${gateQuery}"
+                    def url = "${params.VULNSCAN_API}/projects/${env.RESOLVED_PROJECT_ID}/quality-gate?${gateQuery}"
 
                     // On lit le code HTTP nous-mêmes : 200 = passé, 422 = bloqué, autre = erreur technique
                     def code = sh(
