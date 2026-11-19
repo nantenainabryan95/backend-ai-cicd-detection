@@ -6,8 +6,10 @@ import "./landing.css";
 
 /* ===== A REMPLIR : vos informations (affichées dans le pied de page) ===== */
 export const SITE = {
-  auteur: "Bray",
+  auteur: "Prénom NOM",
   email: "nantenainabryan95@gmail.com",
+  whatsapp: "+261344833081",
+  whatsappAffiche: "+261 34 48 330 81",
   annee: "2026",
 };
 
@@ -17,6 +19,24 @@ export function Logo({ taille = 40 }: { taille?: number }) {
       <img src={logo} alt="" width={taille} height={taille} />
       <span>VulnScan</span>
     </a>
+  );
+}
+
+function IconMail() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+      <polyline points="22,6 12,13 2,6" />
+    </svg>
+  );
+}
+
+function IconWhatsApp() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+      <path d="M9.5 8.5c.3 2 2.5 4.2 5 5l1.2-1.2-1.8-1-.9.7c-.7-.3-1.6-1.2-1.9-1.9l.7-.9-1-1.8z" fill="currentColor" stroke="none" />
+    </svg>
   );
 }
 
@@ -30,8 +50,16 @@ export function SiteFooter() {
         </div>
         <div>
           <h4>Contact</h4>
-          <p>{SITE.auteur}</p>
-          <p><a href={`mailto:${SITE.email}`}>{SITE.email}</a></p>
+          <p className="lp-contact">
+            <span className="lp-contact-ico lp-wa"><IconWhatsApp /></span>
+            <a href={`https://wa.me/${SITE.whatsapp.replace("+", "")}`} target="_blank" rel="noreferrer">
+              {SITE.whatsappAffiche}
+            </a>
+          </p>
+          <p className="lp-contact">
+            <span className="lp-contact-ico lp-mail"><IconMail /></span>
+            <a href={`mailto:${SITE.email}`}>{SITE.email}</a>
+          </p>
         </div>
       </div>
       <div className="lp-footer-bottom">© {SITE.annee} VulnScan · {SITE.auteur}. Tous droits réservés.</div>

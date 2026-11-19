@@ -78,6 +78,11 @@
 .lp-site-footer a { color: #8db8ff; }
 .lp-footer-bottom { margin-top: 28px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,.12); font-size: 12.5px; text-align: center; }
 
+/* ----- Contact du pied de page ----- */
+.lp-contact { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.lp-contact-ico { width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); }
+.lp-wa { color: #25d366; }
+.lp-mail { color: #8db8ff; }
 @keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
 @keyframes zoom { from { transform: scale(1); } to { transform: scale(1.06); } }
 @keyframes scan { from { top: 0; } to { top: 100%; } }
