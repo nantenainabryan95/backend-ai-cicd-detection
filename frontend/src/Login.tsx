@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 import { api, errorMessage } from "./api";
 import { Icon } from "./icons";
 import type { User } from "./types";
+import { Logo, SchemaCarousel } from "./site";
 
 interface LoginProps {
   onLoggedIn: (user: User) => void;
@@ -40,26 +41,17 @@ function Login({ onLoggedIn, message }: LoginProps) {
   }
 
   return (
-    <div className="login-screen">
+    <div className="login-page">
+      <div className="login-screen">
       <section className="login-hero">
-        <div className="login-logo">
-          <Icon name="shield" size={44} />
-          <span>VulnScan</span>
-        </div>
+        <Logo taille={48} />
         <p className="login-tag">Analyse • Détecte • Protège</p>
-
-        <h2>
-          Plateforme de gestion
-          <br />
-          des vulnérabilités
-        </h2>
-        <p>
-          Scannez vos projets, identifiez les failles, priorisez les risques avec l'IA et validez
-          les analyses humaines.
-        </p>
+        <h2>Scanner de vulnérabilités<br />pour chaîne CI/CD</h2>
+        <SchemaCarousel />
       </section>
 
       <form className="login-card" onSubmit={handleSubmit}>
+        <a className="lp-back-link" href="#/">← Retour à l'accueil</a>
         <h1>Connexion</h1>
         <p className="muted">Accédez à votre espace VulnScan</p>
 
@@ -107,6 +99,7 @@ function Login({ onLoggedIn, message }: LoginProps) {
 
         <p className="login-foot">Pas encore de compte ? Contactez votre administrateur.</p>
       </form>
+      </div>
     </div>
   );
 }

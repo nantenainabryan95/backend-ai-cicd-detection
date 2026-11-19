@@ -1451,7 +1451,7 @@ def review_analysis(
     analyse.human_status = nouveau_statut
     analyse.reviewed_by = utilisateur.id
 
-    # CORRECTIF 4 : propager la décision humaine au Finding (lu par le gate).
+    # CORRECTIF 4 : propager la décision humaine au Finding
     _sync_finding_status(db, analyse)
 
     db.commit()

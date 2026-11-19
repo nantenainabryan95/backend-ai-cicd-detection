@@ -4,6 +4,8 @@ import { api, auth, errorMessage, setUnauthorizedHandler } from "./api";
 import type { User } from "./types";
 
 import Login from "./Login";
+import Landing from "./Landing";
+import { navigate, useRoute } from "./router";
 import Shell from "./Shell";
 
 import "./styles.css";
@@ -18,6 +20,7 @@ function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState<boolean>(auth.hasToken());
   const [sessionMessage, setSessionMessage] = useState<string | null>(null);
+  const path = useRoute();
 
   useEffect(() => {
     // Appelée par api.ts quand le serveur répond 401 (jeton expiré/invalide).
@@ -41,16 +44,22 @@ function App() {
   function handleLoggedIn(loggedUser: User) {
     setSessionMessage(null);
     setUser(loggedUser);
+    navigate("/dashboard");
   }
 
   function handleLogout() {
     auth.clear();
     setSessionMessage(null);
     setUser(null);
+    navigate("/");
   }
 
   if (checking) {
     return <div className="auth-loading">Chargement...</div>;
+  }
+
+  if (!user && path !== "/login" && !sessionMessage) {
+    return <Landing />;
   }
 
   if (!user) {
