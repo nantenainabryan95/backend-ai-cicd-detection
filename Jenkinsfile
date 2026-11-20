@@ -57,11 +57,14 @@ String cleanUrl(String u) {
     return (u ?: '').trim().replaceAll('//[^/@]+@', '//')
 }
 
-// Cherche, parmi les projets de VulnScan, celui dont l'URL de dépôt correspond
+// Cherche, parmi les projets de VulnScan : d'abord par URL de dépôt, puis par nom
 @NonCPS
-def findProject(List projects, String key) {
+def findProject(List projects, String key, String name) {
     for (p in projects) {
         if (normRepo(p.repository_url) == key) { return p }
+    }
+    for (p in projects) {
+        if ((p.name ?: '').toString().toLowerCase() == name) { return p }
     }
     return null
 }
@@ -199,7 +202,7 @@ pipeline {
                         echo "Projet VulnScan imposé par le paramètre : #${wanted}"
                     } else {
                         def repoUrl = sh(script: 'git config --get remote.origin.url', returnStdout: true).trim()
-                        def found = findProject(parseJson(api('GET', '/projects')), normRepo(repoUrl))
+                        def found = findProject(parseJson(api('GET', '/projects')), normRepo(repoUrl), repoName(repoUrl).toLowerCase())
                         if (found) {
                             env.RESOLVED_PROJECT_ID = "${found.id}"
                             echo "Projet reconnu par son dépôt : #${found.id} (${found.name})"
@@ -313,7 +316,7 @@ pipeline {
             echo "Build Jenkins terminé : #${env.BUILD_NUMBER}"
         }
         success  { echo 'PIPELINE VULNSCAN : SUCCÈS - Quality Gate passé' }
-        unstable { echo 'PIPELINE VULNSCAN : INSTABLE - une analyse IA a échoué (voir les logs)' }
+        unstable { echo 'PIPELINE VULNSCAN : INSTABLE - un stage est en jaune (tests non exécutés ou analyse IA échouée), voir les logs' }
         failure  { echo 'PIPELINE VULNSCAN : ÉCHEC - voir le stage en rouge (Quality Gate ou erreur technique)' }
     }
 }
