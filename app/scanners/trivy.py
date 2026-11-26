@@ -5,134 +5,153 @@
 #  2) parse_trivy_results(...) -> transforme ce JSON brut en une liste de
 #                              dictionnaires Python, au format attendu par
 #                              notre table "vulnerabilites".
-#
-# On sépare volontairement "lancer l'outil" et "comprendre son résultat" :
-# ça permet de tester la fonction parse() toute seule, avec un exemple de
-# JSON, sans avoir besoin de relancer un vrai scan à chaque fois.
 # -----------------------------------------------------------------------------
 
 import json
 import subprocess
 
+# -----------------------------------------------------------------------------
+# Sources de la base de vulnérabilités de Trivy : (base principale, base Java).
+#
+# Trivy sait essayer plusieurs sources dans l'ordre (plusieurs options
+# --db-repository). ATTENTION : indiquer une seule source REMPLACE la liste
+# par défaut de Trivy (miroir Google puis GitHub) et supprime donc son repli
+# automatique. On liste donc ici toutes les sources officielles.
+#
+# Les étiquettes (:2 pour la base, :1 pour la base Java) sont les versions de
+# format actuelles ; Trivy les ajouterait de lui-même si on les omettait.
+# -----------------------------------------------------------------------------
+DB_REPOSITORIES = [
+    ("mirror.gcr.io/aquasec/trivy-db:2",
+     "mirror.gcr.io/aquasec/trivy-java-db:1"),
+    ("ghcr.io/aquasecurity/trivy-db:2",
+     "ghcr.io/aquasecurity/trivy-java-db:1"),
+    ("public.ecr.aws/aquasecurity/trivy-db:2",
+     "public.ecr.aws/aquasecurity/trivy-java-db:1"),
+]
 
 # -----------------------------------------------------------------------------
-# Mise à jour de la base de vulnérabilités de Trivy.
-#
 #   False (par défaut) : Trivy vérifie et télécharge une base plus récente si
-#                        besoin. Il faut alors un accès Internet correct.
-#   True               : Trivy utilise UNIQUEMENT la base déjà présente dans le
-#                        volume "trivy-cache". Les scans sont rapides et ne
-#                        dépendent plus du réseau, mais la base vieillit.
-#                        À n'activer que si la base est déjà en cache
-#                        (sinon Trivy échoue au premier scan).
+#                        besoin (au plus une fois par jour) ; si tout échoue,
+#                        la base déjà présente dans le volume "trivy-cache"
+#                        sert de dernier recours.
+#   True               : utilise UNIQUEMENT la base déjà en cache.
 # -----------------------------------------------------------------------------
 SKIP_DB_UPDATE = False
+
+# Fragments (en minuscules) qui indiquent un problème de base de données ou de
+# réseau, et non une erreur de scan : seuls ces cas justifient un nouvel essai.
+_DB_ERROR_MARKERS = (
+    "failed to download",
+    "vulnerability db",
+    "db error",
+    "trivy-db",
+    "trivy-java-db",
+    "unexpected eof",
+    "connection reset",
+    "toomanyrequests",
+    "unauthorized",
+    "no such host",
+    "dial tcp",
+    "i/o timeout",
+)
+
+
+def _build_command(target_path, repositories, skip_update):
+    """Construit la commande Docker qui lance Trivy."""
+    command = [
+        "docker", "run", "--rm",
+        "-v", f"{target_path}:/target",
+        "-v", "trivy-cache:/root/.cache/trivy",
+        "aquasec/trivy",
+        "fs",
+        "--format", "json",
+        "--quiet",
+        "--scanners", "vuln",
+        "--timeout", "9m",
+        "--skip-dirs", "venv",
+        "--skip-dirs", "node_modules",
+        "--skip-dirs", "frontend",
+        "--skip-dirs", "__pycache__",
+        "--skip-dirs", ".git",
+    ]
+
+    if skip_update:
+        # Base du cache uniquement : aucune source à indiquer.
+        command += ["--skip-db-update", "--skip-java-db-update"]
+    else:
+        for db_repo, java_db_repo in repositories:
+            command += ["--db-repository", db_repo,
+                        "--java-db-repository", java_db_repo]
+
+    command.append("/target")  # doit rester le DERNIER argument
+    return command
+
+
+def _is_db_error(stderr: str) -> bool:
+    message = (stderr or "").lower()
+    return any(marker in message for marker in _DB_ERROR_MARKERS)
 
 
 def run_trivy_scan(target_path: str) -> dict:
     """
-    Lance Trivy sur le dossier "target_path", via Docker.
+    Lance Trivy sur "target_path", via Docker.
 
-    Docker doit être installé et démarré sur la machine.
+    Essais, dans l'ordre :
+      1. les trois sources (miroir Google, GitHub, AWS) ;
+      2. les mêmes sources, mais en commençant par AWS (une autre source
+         passe en premier si la première a coupé la connexion) ;
+      3. la base déjà présente dans le cache.
 
-    Retourne le résultat brut de Trivy sous forme de dictionnaire Python.
+    Le scan n'échoue que si aucune base n'est disponible, ou si l'erreur n'a
+    rien à voir avec la base.
     """
+    rotated = DB_REPOSITORIES[2:] + DB_REPOSITORIES[:2]
 
-    command = [
-        "docker",
-        "run",
-        "--rm",
-
-        # Monte le dossier à analyser dans le conteneur Trivy.
-        "-v",
-        f"{target_path}:/target",
-
-        # Volume nommé pour conserver le cache de Trivy entre les scans.
-        "-v",
-        "trivy-cache:/root/.cache/trivy",
-
-        "aquasec/trivy",
-
-        # Scan d'un système de fichiers.
-        "fs",
-
-        # Format JSON pour pouvoir traiter le résultat en Python.
-        "--format",
-        "json",
-
-        "--quiet",
-
-        # Seules les vulnérabilités nous intéressent ici : les secrets sont
-        # déjà détectés par Gitleaks. Ça accélère aussi le scan.
-        "--scanners",
-        "vuln",
-
-        # Dépôt utilisé pour la base de vulnérabilités.
-        "--db-repository",
-        "ghcr.io/aquasecurity/trivy-db",
-
-        # Timeout interne de Trivy.
-        "--timeout",
-        "9m",
-
-        # Dossiers à ignorer.
-        "--skip-dirs",
-        "venv",
-
-        "--skip-dirs",
-        "node_modules",
-
-        "--skip-dirs",
-        "frontend",
-
-        "--skip-dirs",
-        "__pycache__",
-
-        "--skip-dirs",
-        ".git",
-    ]
-
-    # Option : ne pas retélécharger la base (voir SKIP_DB_UPDATE plus haut).
     if SKIP_DB_UPDATE:
-        command += ["--skip-db-update", "--skip-java-db-update"]
+        attempts = [(DB_REPOSITORIES, True)]
+    else:
+        attempts = [(DB_REPOSITORIES, False), (rotated, False), (DB_REPOSITORIES, True)]
 
-    # Dossier monté dans le conteneur (doit rester le DERNIER argument).
-    command.append("/target")
+    errors: list[str] = []
 
-    result = subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
+    for repositories, skip_update in attempts:
+        result = subprocess.run(
+            _build_command(target_path, repositories, skip_update),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",   # un caractère illisible devient "?" au lieu de planter
+            timeout=600,
+        )
 
-        # CORRECTIF : Trivy écrit sa sortie en UTF-8. Sans ces deux lignes,
-        # Python décode avec l'encodage de Windows (cp1252) : un guillemet
-        # typographique dans la description d'une vulnérabilité fait échouer
-        # la lecture, et result.stdout vaut None
-        # ("the JSON object must be str, bytes or bytearray, not NoneType").
-        encoding="utf-8",
-        errors="replace",   # un caractère illisible devient "?" au lieu de planter
+        if result.returncode == 0:
+            if not result.stdout:
+                raise RuntimeError(
+                    "Trivy n'a rien renvoyé sur sa sortie standard. "
+                    f"Détail : {result.stderr}"
+                )
+            try:
+                return json.loads(result.stdout)
+            except json.JSONDecodeError as exc:
+                raise RuntimeError(
+                    "Trivy a terminé correctement mais son résultat "
+                    "n'est pas un JSON valide."
+                ) from exc
 
-        timeout=600,
+        # Erreur sans rapport avec la base : inutile de réessayer.
+        if not _is_db_error(result.stderr):
+            raise RuntimeError(f"Trivy a échoué : {result.stderr}")
+
+        source = "base en cache" if skip_update else repositories[0][0]
+        errors.append(f"[{source}] {(result.stderr or '').strip()[-300:]}")
+        print(f"[Trivy] Base de vulnérabilités indisponible ({source}), essai suivant.")
+
+    raise RuntimeError(
+        "Trivy n'a pas pu obtenir sa base de vulnérabilités "
+        "(réseau instable ou base absente du cache). Tentatives : "
+        + " | ".join(errors)
     )
-
-    if result.returncode != 0:
-        raise RuntimeError(
-            f"Trivy a échoué : {result.stderr}"
-        )
-
-    if not result.stdout:
-        raise RuntimeError(
-            "Trivy n'a rien renvoyé sur sa sortie standard. "
-            f"Détail : {result.stderr}"
-        )
-
-    try:
-        return json.loads(result.stdout)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError(
-            "Trivy a terminé correctement mais son résultat "
-            "n'est pas un JSON valide."
-        ) from exc
 
 
 # -----------------------------------------------------------------------------
