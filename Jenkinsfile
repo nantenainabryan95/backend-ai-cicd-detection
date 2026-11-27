@@ -95,6 +95,30 @@ def scanBody() {
     return """{"target_path":"${targetPath()}","jenkins_build_number":${env.BUILD_NUMBER},"git_commit_sha":"${env.GIT_SHA}"}"""
 }
 
+// ---- Notification Telegram --------------------------------------------------
+// Envoie un message au développeur à la fin du build. Un échec d'envoi (réseau, jeton absent)
+// est signalé dans la console mais ne change JAMAIS le résultat du build.
+// Le texte passe par un fichier : aucun problème de guillemets ni d'accents.
+def notifyTelegram(String text) {
+    if (!params.NOTIFY_TELEGRAM) { return }
+    try {
+        withCredentials([string(credentialsId: 'telegram-bot-token', variable: 'TG_TOKEN'),
+                         string(credentialsId: 'telegram-chat-id',   variable: 'TG_CHAT')]) {
+            writeFile file: "${env.WORKSPACE_TMP}/tg-message.txt", text: text, encoding: 'UTF-8'
+            sh '''curl -sS --fail-with-body --max-time 15 -o /dev/null "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" --data-urlencode "chat_id=${TG_CHAT}" --data-urlencode "text@${WORKSPACE_TMP}/tg-message.txt"'''
+        }
+        echo 'Notification Telegram envoyée.'
+    } catch (err) {
+        echo "Notification Telegram non envoyée : ${err.message}"
+    }
+}
+
+def buildMessage(String icon, String title) {
+    def gate = env.GATE_MESSAGE ?: 'non évalué (le pipeline s\'est arrêté avant)'
+    def sha  = (env.GIT_SHA ?: 'inconnu').take(7)
+    return "${icon} VulnScan : ${title}\nProjet : ${env.JOB_NAME}\nBuild : #${env.BUILD_NUMBER} | Commit : ${sha}\nQuality Gate : ${gate}\nDétails : ${env.BUILD_URL}"
+}
+
 // ---- Pipeline ---------------------------------------------------------------
 
 pipeline {
@@ -127,6 +151,8 @@ pipeline {
                description: "Quality Gate : nb max de critiques. Vide = seuil réglé dans VulnScan (page Projets)")
         string(name: 'MAX_HIGH',        defaultValue: '',
                description: "Quality Gate : nb max de hauts. Vide = seuil réglé dans VulnScan (page Projets)")
+        booleanParam(name: 'NOTIFY_TELEGRAM', defaultValue: true,
+                     description: "Envoyer un message Telegram à la fin du build (identifiants telegram-bot-token et telegram-chat-id dans Jenkins)")
     }
 
     stages {
@@ -297,9 +323,11 @@ pipeline {
                     def data = parseJson(body)
                     if (code == '200') {
                         echo data.message
+                        env.GATE_MESSAGE = data.message
                     } else if (code == '422' && data.detail instanceof Map && data.detail.passed == false) {
                         echo data.detail.message
                         echo "Findings bloquants : ${data.detail.finding_ids}"
+                        env.GATE_MESSAGE = "${data.detail.message} Findings bloquants : ${data.detail.finding_ids}"
                         error("Quality Gate ÉCHOUÉ : ${data.detail.message}")
                     } else {
                         error("Erreur technique sur le Quality Gate (HTTP ${code}) : ${body}")
@@ -315,8 +343,17 @@ pipeline {
             archiveArtifacts artifacts: 'vulnscan-findings.json', allowEmptyArchive: true
             echo "Build Jenkins terminé : #${env.BUILD_NUMBER}"
         }
-        success  { echo 'PIPELINE VULNSCAN : SUCCÈS - Quality Gate passé' }
-        unstable { echo 'PIPELINE VULNSCAN : INSTABLE - un stage est en jaune (tests non exécutés ou analyse IA échouée), voir les logs' }
-        failure  { echo 'PIPELINE VULNSCAN : ÉCHEC - voir le stage en rouge (Quality Gate ou erreur technique)' }
+        success  {
+            echo 'PIPELINE VULNSCAN : SUCCÈS - Quality Gate passé'
+            script { notifyTelegram(buildMessage('✅', 'livraison autorisée')) }
+        }
+        unstable {
+            echo 'PIPELINE VULNSCAN : INSTABLE - un stage est en jaune (tests non exécutés ou analyse IA échouée), voir les logs'
+            script { notifyTelegram(buildMessage('⚠️', 'build instable')) }
+        }
+        failure  {
+            echo 'PIPELINE VULNSCAN : ÉCHEC - voir le stage en rouge (Quality Gate ou erreur technique)'
+            script { notifyTelegram(buildMessage('❌', 'livraison bloquée ou erreur technique')) }
+        }
     }
 }
