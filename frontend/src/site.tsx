@@ -6,7 +6,7 @@ import "./landing.css";
 
 /* ===== A REMPLIR : vos informations (affichées dans le pied de page) ===== */
 export const SITE = {
-  auteur: "Prénom NOM",
+  auteur: "Bryan",
   email: "nantenainabryan95@gmail.com",
   whatsapp: "+261344833081",
   whatsappAffiche: "+261 34 48 330 81",
