@@ -1,4 +1,4 @@
-import { Logo, SiteFooter, SITE } from "./site";
+import { Logo, SiteFooter } from "./site";
 import { navigate } from "./router";
 import hero from "./assets/hero-fond.jpg";
 import schemaConteneurs from "./assets/schema-conteneurs.jpg";
@@ -66,7 +66,7 @@ function Landing() {
             VulnScan détecte, priorise et analyse automatiquement les vulnérabilités à chaque livraison,
             avec l'appui de l'intelligence artificielle et sous le contrôle final d'un analyste.
           </p>
-          <p className="lp-kicker">Analyse · Détecte · Protège</p>
+          
           <div className="lp-hero-actions">
             <button className="btn btn-primary lp-lg" onClick={aller}>Connexion</button>
             <a className="btn lp-ghost lp-lg" href="#fonctionnement" onClick={(e) => voir(e, "fonctionnement")}>Découvrir le fonctionnement</a>
