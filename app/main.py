@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 import os
+from pathlib import Path
 
 import requests
 import jwt
@@ -462,6 +463,16 @@ def _check_target_path(target_path: str) -> None:
     vérification, un mauvais chemin donnerait 0 vulnérabilité et le Quality
     Gate passerait à tort.
     """
+    path = Path(target_path)
+    if settings.scan_root:
+        root = Path(settings.scan_root).resolve()
+        resolved = path.resolve()
+        if not path.is_absolute() or ":" in target_path or "," in target_path or not resolved.is_relative_to(root):
+            raise HTTPException(status_code=400, detail="Le dossier doit appartenir à SCAN_ROOT.")
+        # Docker résout les chemins sur l'hôte : refuser aussi les liens qui
+        # changeraient le sens d'un chemin entre l'API et l'hôte.
+        if path != resolved or any(p.is_symlink() for p in path.rglob("*")):
+            raise HTTPException(status_code=400, detail="Les liens symboliques sont interdits dans un scan.")
     if not os.path.isdir(target_path):
         raise HTTPException(
             status_code=400,

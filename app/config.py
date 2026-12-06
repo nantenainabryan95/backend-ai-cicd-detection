@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_model: str = "llama-3.3-70b-versatile"
     jwt_secret: str = "change-me"
+    # Vide en développement ; obligatoire dans la configuration de production.
+    scan_root: str = ""
 
     # Adresses autorisées à appeler l'API depuis un navigateur, séparées par des virgules.
     # Variable d'environnement : CORS_ORIGINS

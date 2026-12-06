@@ -34,7 +34,7 @@ def run_semgrep_scan(target_path: str) -> dict:
     command = [
         "docker", "run", "--rm",
         "-v", f"{target_path}:/src",
-        "semgrep/semgrep",
+        "semgrep/semgrep@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062",
         "semgrep", "scan",
         "--config", f"/src/{_RULES_FILENAME}",
         "--json",
@@ -59,11 +59,16 @@ def run_semgrep_scan(target_path: str) -> dict:
         if os.path.exists(rules_in_target):
             os.remove(rules_in_target)
 
+    if result.returncode != 0:
+        raise RuntimeError(f"Semgrep a échoué (code {result.returncode}) : {result.stderr}")
     if not result.stdout:
         raise RuntimeError(f"Semgrep n'a rien renvoyé : {result.stderr}")
 
     try:
-        return json.loads(result.stdout)
+        data = json.loads(result.stdout)
+        if not isinstance(data, dict) or "results" not in data or data.get("errors"):
+            raise RuntimeError("Résultat Semgrep incomplet ou contenant des erreurs.")
+        return data
     except json.JSONDecodeError as exc:
         raise RuntimeError(
             "Semgrep a terminé mais son résultat n'est pas un JSON valide. "

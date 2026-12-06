@@ -63,7 +63,7 @@ def _build_command(target_path, repositories, skip_update):
         "docker", "run", "--rm",
         "-v", f"{target_path}:/target",
         "-v", "trivy-cache:/root/.cache/trivy",
-        "aquasec/trivy",
+        "aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36",
         "fs",
         "--format", "json",
         "--quiet",

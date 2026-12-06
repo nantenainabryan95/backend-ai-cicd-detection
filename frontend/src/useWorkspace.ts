@@ -56,7 +56,7 @@ export function useWorkspace() {
       setBuilds(b);
       setGateSettings(s);
 
-      const latest = latestBuildOf(f);
+      const latest = latestBuildOf(f, b);
       try {
         setGate(
           await api.getQualityGate(id, {
@@ -124,14 +124,15 @@ export function useWorkspace() {
 
   /* ---------------- DONNÉES CALCULÉES ---------------- */
 
-  const latestBuild = useMemo(() => latestBuildOf(findings), [findings]);
+  const latestBuild = useMemo(() => latestBuildOf(findings, builds), [findings, builds]);
 
   const latestCommit = useMemo(
     () =>
       latestBuild === null
         ? null
-        : findings.find((f) => f.jenkins_build_number === latestBuild)?.git_commit_sha ?? null,
-    [findings, latestBuild]
+        : builds.find((b) => b.build_number === latestBuild)?.git_commit_sha ??
+          findings.find((f) => f.jenkins_build_number === latestBuild)?.git_commit_sha ?? null,
+    [findings, builds, latestBuild]
   );
 
   /** Dernière analyse de chaque finding (la liste arrive de la plus récente à la plus ancienne). */

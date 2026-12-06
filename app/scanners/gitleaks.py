@@ -28,7 +28,7 @@ def run_gitleaks_scan(target_path: str) -> list[dict]:
     command = [
         "docker", "run", "--rm",
         "-v", f"{target_path}:/target",
-        "zricethezav/gitleaks",
+        "zricethezav/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f",
         "detect",
         "--no-git",                 # scanne les fichiers tels quels, pas l'historique Git
         "--source", "/target",
@@ -37,18 +37,23 @@ def run_gitleaks_scan(target_path: str) -> list[dict]:
         "--exit-code", "0",         # sans ça, Gitleaks arrêterait le programme "en erreur" dès qu'il trouve un secret
     ]
 
-    subprocess.run(command, capture_output=True, text=True, timeout=300)
-
-    # Si aucun secret n'est trouvé, Gitleaks ne crée parfois aucun fichier.
-    # Ce n'est pas une erreur, ça veut juste dire "rien à signaler".
-    if not os.path.exists(host_report_path):
-        return []
-
-    with open(host_report_path, "r", encoding="utf-8") as f:
-        raw_results = json.load(f)
-
-    os.remove(host_report_path)  # on nettoie le fichier temporaire
-    return raw_results
+    # Un rapport ancien ne doit jamais devenir le résultat d'un scan en panne.
+    if os.path.exists(host_report_path):
+        os.remove(host_report_path)
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=300)
+        if result.returncode != 0:
+            raise RuntimeError(f"Gitleaks a échoué (code {result.returncode}) : {result.stderr}")
+        if not os.path.exists(host_report_path):
+            raise RuntimeError("Gitleaks n'a produit aucun rapport.")
+        with open(host_report_path, "r", encoding="utf-8") as f:
+            raw_results = json.load(f)
+        if not isinstance(raw_results, list):
+            raise RuntimeError("Rapport Gitleaks invalide.")
+        return raw_results
+    finally:
+        if os.path.exists(host_report_path):
+            os.remove(host_report_path)
 
 
 def _redact(secret: str) -> str:

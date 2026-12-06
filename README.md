@@ -124,6 +124,13 @@ Jenkinsfile     Pipeline CI/CD
 docker-compose.yml   PostgreSQL
 ```
 
+## Déploiement et démonstration
+
+- [Runbook de production et CI/CD](docs/deployment.md)
+- [Démonstration guidée de 10 minutes](docs/demo-10-minutes.md)
+
+L'application complète est sur `master`. Le workflow GitHub Actions teste les PR et déploie les pushes validés sur cette branche ; le pipeline Jenkins métier reste disponible.
+
 ## Captures d'écran
 
 *(à compléter : tableau de bord, détail d'un finding avec analyse IA, validation humaine, build Jenkins bloqué puis réussi)*
@@ -133,4 +140,4 @@ docker-compose.yml   PostgreSQL
 - Chemins d'exécution propres à une machine Windows avec Docker Desktop ; `TARGET_PATH` est à adapter ailleurs.
 - Un finding est identifié par scanner, titre, fichier et ligne : un décalage de ligne le fait considérer comme nouveau.
 - Les scans durent plusieurs minutes (exécution des scanners dans Docker).
-- Pas de limitation des tentatives de connexion.
+- L'API seule ne limite pas les tentatives de connexion ; le vhost Nginx de production fournit cette limitation.
