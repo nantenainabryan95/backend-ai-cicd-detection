@@ -1,9 +1,16 @@
 name: vulnscan-prod
 
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: vulnscan
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?d?finir POSTGRES_PASSWORD dans .env.prod}
@@ -18,7 +25,9 @@ services:
 
   api:
     build: .
+    image: vulnscan-api:${RELEASE_ID:-local}
     restart: unless-stopped
+    logging: *logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -26,25 +35,40 @@ services:
       DATABASE_URL: postgresql://vulnscan:${POSTGRES_PASSWORD}@postgres:5432/vulnscan
       JWT_SECRET: ${JWT_SECRET:?d?finir JWT_SECRET dans .env.prod}
       LLM_PROVIDER: ${LLM_PROVIDER:-groq}
-      LLM_API_KEY: ${LLM_API_KEY:?d?finir LLM_API_KEY dans .env.prod}
+      LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-openai/gpt-oss-120b}
+      SCAN_ROOT: /srv/vulnscan/workspaces
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${SCAN_ROOT:-/srv/vulnscan/workspaces}:${SCAN_ROOT:-/srv/vulnscan/workspaces}
     ports:
       - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 12
+      start_period: 30s
 
   web:
+    image: vulnscan-web:${RELEASE_ID:-local}
     build:
       context: ./frontend
       args:
         VITE_API_URL: /api
     restart: unless-stopped
+    logging: *logging
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     ports:
-      - "${WEB_PORT:-80}:80"
+      - "127.0.0.1:${WEB_PORT:-8088}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
 volumes:
   postgres_data:
