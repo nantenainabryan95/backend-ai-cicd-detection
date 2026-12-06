@@ -1,4 +1,4 @@
-import type { Finding } from "./types";
+import type { BuildRun, Finding } from "./types";
 
 export const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 export type Severity = (typeof SEVERITIES)[number];
@@ -91,9 +91,10 @@ export function countBySeverity(findings: Finding[]): Record<Severity, number> {
   return counts;
 }
 
-export function latestBuildOf(findings: Finding[]): number | null {
+export function latestBuildOf(findings: Finding[], recordedBuilds: BuildRun[] = []): number | null {
   const builds = findings
     .map((f) => f.jenkins_build_number)
     .filter((b): b is number => b !== null && b !== undefined);
+  builds.push(...recordedBuilds.map((b) => b.build_number));
   return builds.length > 0 ? Math.max(...builds) : null;
 }

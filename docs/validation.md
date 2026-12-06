@@ -6,7 +6,7 @@ Ces observations proviennent des commandes et scénarios exécutés pendant la p
 |---|---|
 | Backend Python 3.12 | 79 tests réussis ; avertissements de dépréciation TestClient et crypt. |
 | Dépendances Python | `pip-audit -r requirements.txt` : aucune vulnérabilité connue après correctifs. |
-| Frontend | `npm run lint` sans erreur, cinq avertissements préexistants ; `npm run build` réussi. |
+| Frontend | `npm run lint` sans erreur, cinq avertissements préexistants ; build réussi. Une régression révélée par le navigateur (dernier build sans finding ignoré) est couverte par quatre tests ciblés. |
 | Dépendances npm | Audit sans vulnérabilité connue après mise à jour du lockfile. |
 | HTTPS | Accueil et `/api/health` répondent 200 avec certificat Let's Encrypt. |
 | Authentification et rôles | Connexions admin, tech_lead et developer ; accès anonyme refusé ; création d'utilisateur refusée aux deux rôles non administrateurs. |
